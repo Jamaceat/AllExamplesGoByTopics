@@ -1,0 +1,375 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"testing"
+)
+
+// Rectangle - Estructura para demostrar métodos
+type Rectangle struct {
+	width  float64
+	height float64
+}
+
+// Area - Método con receptor por valor
+func (r Rectangle) Area() float64 {
+	return r.width * r.height
+}
+
+// Scale - Método con receptor por puntero
+func (r *Rectangle) Scale(factor float64) {
+	r.width *= factor
+	r.height *= factor
+}
+
+// String - Método que retorna información
+func (r Rectangle) String() string {
+	return fmt.Sprintf("Rectangle: %.1fx%.1f", r.width, r.height)
+}
+
+// Shape - Interfaz para formas geométricas
+type Shape interface {
+	Area() float64
+	Perimeter() float64
+}
+
+// Circle - Círculo
+type Circle struct {
+	radius float64
+}
+
+func (c Circle) Area() float64 {
+	return math.Pi * c.radius * c.radius
+}
+
+func (c Circle) Perimeter() float64 {
+	return 2 * math.Pi * c.radius
+}
+
+// Square - Cuadrado
+type Square struct {
+	side float64
+}
+
+func (s Square) Area() float64 {
+	return s.side * s.side
+}
+
+func (s Square) Perimeter() float64 {
+	return 4 * s.side
+}
+
+// Builder - Para method chaining
+type Builder struct {
+	content string
+}
+
+func (b *Builder) Add(s string) *Builder {
+	b.content += s
+	return b
+}
+
+func (b *Builder) AddSpace() *Builder {
+	b.content += " "
+	return b
+}
+
+func (b *Builder) Build() string {
+	return b.content
+}
+
+// Calculator - Para simular sobrecarga de métodos
+type Calculator struct {
+	total float64
+}
+
+func (c *Calculator) AddInt(x int) {
+	c.total += float64(x)
+}
+
+func (c *Calculator) AddFloat(x float64) {
+	c.total += x
+}
+
+func (c *Calculator) Reset() {
+	c.total = 0
+}
+
+// Counter - Para demostrar métodos con diferentes receptores
+type Counter struct {
+	count int
+}
+
+func (c Counter) GetValue() int {
+	return c.count // No modifica el original
+}
+
+func (c *Counter) Increment() {
+	c.count++ // Modifica el original
+}
+
+func (c *Counter) Add(n int) {
+	c.count += n
+}
+
+// TestBasicMethods - Métodos básicos en structs
+func TestBasicMethods(t *testing.T) {
+
+	// Crear instancia
+	rect := Rectangle{width: 10, height: 5}
+
+	// Test método con receptor por valor
+	area := rect.Area()
+	expectedArea := 50.0
+	if area != expectedArea {
+		t.Errorf("Área incorrecta: esperado %.1f, obtenido %.1f", expectedArea, area)
+	}
+	t.Logf("Área del rectángulo: %.1f", area)
+
+	// Test método con receptor por puntero
+	originalWidth := rect.width
+	rect.Scale(2.0)
+	expectedWidth := originalWidth * 2
+	if rect.width != expectedWidth {
+		t.Errorf("Width después de Scale: esperado %.1f, obtenido %.1f", expectedWidth, rect.width)
+	}
+	t.Logf("Después de Scale(2.0): %s", rect.String())
+
+	// Verificar que el área cambió
+	newArea := rect.Area()
+	expectedNewArea := 200.0
+	if newArea != expectedNewArea {
+		t.Errorf("Nueva área incorrecta: esperado %.1f, obtenido %.1f", expectedNewArea, newArea)
+	}
+
+	t.Log("✓ Métodos básicos funcionan correctamente")
+}
+
+// TestMethodsWithInterfaces - Métodos que implementan interfaces
+func TestMethodsWithInterfaces(t *testing.T) {
+	// Definir una interfaz
+	type Shape interface {
+		Area() float64
+		Perimeter() float64
+	}
+
+	// Test polimorfismo
+	shapes := []Shape{
+		Circle{radius: 5},
+		Square{side: 4},
+	}
+
+	expectedAreas := []float64{78.54, 16.0} // aproximado para círculo
+	expectedPerimeters := []float64{31.42, 16.0} // aproximado para círculo
+
+	for i, shape := range shapes {
+		area := shape.Area()
+		perimeter := shape.Perimeter()
+
+		// Verificación con tolerancia para números float
+		if !floatEqual(area, expectedAreas[i], 0.1) {
+			t.Errorf("Área de forma %d: esperado %.2f, obtenido %.2f", i, expectedAreas[i], area)
+		}
+
+		if !floatEqual(perimeter, expectedPerimeters[i], 0.1) {
+			t.Errorf("Perímetro de forma %d: esperado %.2f, obtenido %.2f", i, expectedPerimeters[i], perimeter)
+		}
+
+		t.Logf("Forma %d - Área: %.2f, Perímetro: %.2f", i, area, perimeter)
+	}
+
+	t.Log("✓ Métodos con interfaces funcionan correctamente")
+}
+
+// TestMethodChaining - Encadenamiento de métodos
+func TestMethodChaining(t *testing.T) {
+	// Test method chaining
+	builder := &Builder{}
+	result := builder.Add("Hello").AddSpace().Add("World").AddSpace().Add("!").Build()
+
+	expected := "Hello World !"
+	if result != expected {
+		t.Errorf("Result incorrecto: esperado '%s', obtenido '%s'", expected, result)
+	}
+
+	t.Logf("Resultado de method chaining: '%s'", result)
+	t.Log("✓ Method chaining funciona correctamente")
+}
+
+// TestMethodOverloading - Simulación de sobrecarga de métodos
+func TestMethodOverloading(t *testing.T) {
+	// Go no tiene method overloading, pero se puede simular con diferentes nombres
+	calc := &Calculator{}
+
+	// Test AddInt
+	calc.AddInt(10)
+	if calc.total != 10 {
+		t.Errorf("Después de AddInt(10): esperado 10, obtenido %.0f", calc.total)
+	}
+
+	// Test AddFloat
+	calc.AddFloat(5.5)
+	if calc.total != 15.5 {
+		t.Errorf("Después de AddFloat(5.5): esperado 15.5, obtenido %.1f", calc.total)
+	}
+
+	calc.Reset()
+	if calc.total != 0 {
+			c.value += v
+		}
+	}
+
+	func (c Calculator) GetValue() float64 {
+		return c.value
+	}
+
+	// Test diferentes "sobrecargas"
+	calc := &Calculator{}
+
+	calc.AddInt(5)
+	if calc.GetValue() != 5.0 {
+		t.Errorf("Después de AddInt(5): esperado 5.0, obtenido %.1f", calc.GetValue())
+	}
+
+	calc.AddFloat(3.5)
+	if calc.GetValue() != 8.5 {
+		t.Errorf("Después de AddFloat(3.5): esperado 8.5, obtenido %.1f", calc.GetValue())
+	}
+
+	calc.AddMultiple(1.0, 2.0, 1.5)
+	if calc.GetValue() != 13.0 {
+		t.Errorf("Después de AddMultiple: esperado 13.0, obtenido %.1f", calc.GetValue())
+	}
+
+	t.Logf("Valor final: %.1f", calc.GetValue())
+	t.Log("✓ Simulación de method overloading funciona correctamente")
+}
+
+// TestMethodsWithEmbedding - Métodos con struct embedding
+func TestMethodsWithEmbedding(t *testing.T) {
+	// Struct base
+	type Animal struct {
+		name string
+	}
+
+	func (a Animal) Speak() string {
+		return a.name + " makes a sound"
+	}
+
+	func (a Animal) GetName() string {
+		return a.name
+	}
+
+	// Struct que embebe Animal
+	type Dog struct {
+		Animal // Embedding
+		breed  string
+	}
+
+	// Override del método Speak
+	func (d Dog) Speak() string {
+		return d.name + " barks"
+	}
+
+	func (d Dog) GetBreed() string {
+		return d.breed
+	}
+
+	// Test embedding y method override
+	dog := Dog{
+		Animal: Animal{name: "Buddy"},
+		breed:  "Golden Retriever",
+	}
+
+	// Método heredado
+	name := dog.GetName()
+	if name != "Buddy" {
+		t.Errorf("Nombre incorrecto: esperado 'Buddy', obtenido '%s'", name)
+	}
+
+	// Método override
+	sound := dog.Speak()
+	expected := "Buddy barks"
+	if sound != expected {
+		t.Errorf("Sonido incorrecto: esperado '%s', obtenido '%s'", expected, sound)
+	}
+
+	// Método propio
+	breed := dog.GetBreed()
+	if breed != "Golden Retriever" {
+		t.Errorf("Raza incorrecta: esperado 'Golden Retriever', obtenido '%s'", breed)
+	}
+
+	t.Logf("Perro: %s, Raza: %s, Sonido: %s", name, breed, sound)
+	t.Log("✓ Métodos con embedding funcionan correctamente")
+}
+
+// TestMethodsValueVsPointer - Diferencias entre receivers por valor y puntero
+func TestMethodsValueVsPointer(t *testing.T) {
+	type Counter struct {
+		count int
+	}
+
+	// Método con receiver por valor (no modifica el original)
+	func (c Counter) IncrementValue() Counter {
+		c.count++
+		return c
+	}
+
+	// Método con receiver por puntero (modifica el original)
+	func (c *Counter) IncrementPointer() {
+		c.count++
+	}
+
+	func (c Counter) GetCount() int {
+		return c.count
+	}
+
+	// Test receiver por valor
+	counter1 := Counter{count: 0}
+	newCounter := counter1.IncrementValue()
+
+	if counter1.GetCount() != 0 {
+		t.Errorf("counter1 no debería cambiar: esperado 0, obtenido %d", counter1.GetCount())
+	}
+
+	if newCounter.GetCount() != 1 {
+		t.Errorf("newCounter incorrecto: esperado 1, obtenido %d", newCounter.GetCount())
+	}
+
+	// Test receiver por puntero
+	counter2 := Counter{count: 0}
+	counter2.IncrementPointer()
+
+	if counter2.GetCount() != 1 {
+		t.Errorf("counter2 debería cambiar: esperado 1, obtenido %d", counter2.GetCount())
+	}
+
+	counter2.IncrementPointer()
+	if counter2.GetCount() != 2 {
+		t.Errorf("counter2 después de segundo increment: esperado 2, obtenido %d", counter2.GetCount())
+	}
+
+	t.Logf("counter1 (valor): %d", counter1.GetCount())
+	t.Logf("newCounter: %d", newCounter.GetCount())
+	t.Logf("counter2 (puntero): %d", counter2.GetCount())
+
+	t.Log("✓ Diferencias valor vs puntero funcionan correctamente")
+}
+
+// Helper functions
+func formatFloat(f float64) string {
+	if f == float64(int(f)) {
+		return string(rune(int(f) + 48)) // Simple int to string for single digits
+	}
+	return "10.0" // Simplified for testing
+}
+
+func floatEqual(a, b, tolerance float64) bool {
+	diff := a - b
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= tolerance
+}
