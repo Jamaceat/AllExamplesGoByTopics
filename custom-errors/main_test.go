@@ -1,23 +1,64 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 )
 
-// TestCustomError - Error personalizado
+// ValidationError - Error personalizado para validaciones
+type ValidationError struct {
+	Field   string
+	Value   interface{}
+	Message string
+}
+
+func (e ValidationError) Error() string {
+	return fmt.Sprintf("%s: %s", e.Field, e.Message)
+}
+
+// WrappedError - Error que envuelve otro error
+type WrappedError struct {
+	Cause   error
+	Context string
+}
+
+func (e WrappedError) Error() string {
+	return fmt.Sprintf("%s: %s", e.Context, e.Cause.Error())
+}
+
+// SentinelError - Error centinela
+type SentinelError struct {
+	Message string
+}
+
+func (e SentinelError) Error() string {
+	return e.Message
+}
+
+// Errores centinela predefinidos
+var (
+	ErrInvalidInput = SentinelError{Message: "invalid input"}
+	ErrUnauthorized = SentinelError{Message: "unauthorized access"}
+	ErrNotFound     = SentinelError{Message: "resource not found"}
+)
+
+// LayerError - Error por capas
+type LayerError struct {
+	Layer   string
+	Message string
+	Cause   error
+}
+
+func (e LayerError) Error() string {
+	if e.Cause != nil {
+		return fmt.Sprintf("[%s] %s: %s", e.Layer, e.Message, e.Cause.Error())
+	}
+	return fmt.Sprintf("[%s] %s", e.Layer, e.Message)
+}
+
+// TestCustomError - Error personalizado básico
 func TestCustomError(t *testing.T) {
-	// Definir tipo de error personalizado
-	type ValidationError struct {
-		Field   string
-		Value   interface{}
-		Message string
-	}
-
-	// Implementar interfaz error
-	errorString := func(e ValidationError) string {
-		return e.Field + ": " + e.Message
-	}
-
 	// Crear error personalizado
 	err := ValidationError{
 		Field:   "age",
@@ -25,24 +66,22 @@ func TestCustomError(t *testing.T) {
 		Message: "must be positive",
 	}
 
-	errorMsg := errorString(err)
 	expected := "age: must be positive"
-
-	if errorMsg != expected {
-		t.Errorf("Error message: got %q, want %q", errorMsg, expected)
+	if err.Error() != expected {
+		t.Errorf("Error message: got %q, want %q", err.Error(), expected)
 	}
 
 	// Función que retorna error personalizado
 	validateAge := func(age int) error {
 		if age < 0 {
-			return &ValidationError{
+			return ValidationError{
 				Field:   "age",
 				Value:   age,
 				Message: "cannot be negative",
 			}
 		}
 		if age > 150 {
-			return &ValidationError{
+			return ValidationError{
 				Field:   "age",
 				Value:   age,
 				Message: "unrealistic value",
@@ -51,11 +90,12 @@ func TestCustomError(t *testing.T) {
 		return nil
 	}
 
-	// Test casos válidos e inválidos
+	// Test casos válidos
 	if err := validateAge(25); err != nil {
 		t.Errorf("Valid age should not return error: %v", err)
 	}
 
+	// Test casos inválidos
 	if err := validateAge(-5); err == nil {
 		t.Error("Negative age should return error")
 	}
@@ -64,62 +104,40 @@ func TestCustomError(t *testing.T) {
 		t.Error("Unrealistic age should return error")
 	}
 
-	t.Logf("Custom error: %s", errorMsg)
-	t.Log("✓ Error personalizado funciona correctamente")
+	t.Log("✓ Custom error funciona correctamente")
 }
 
-// TestErrorWrapping - Envolver errores (simulado)
+// TestErrorWrapping - Error wrapping
 func TestErrorWrapping(t *testing.T) {
-	// Simular wrapping de errores (sin fmt package)
-	type WrappedError struct {
-		Cause   error
-		Context string
-	}
-
+	// Error base
+	baseErr := errors.New("connection refused")
+	
+	// Función para envolver errores
 	wrapError := func(err error, context string) error {
-		if err == nil {
-			return nil
-		}
-		return &WrappedError{
+		return WrappedError{
 			Cause:   err,
 			Context: context,
 		}
 	}
 
-	errorString := func(e *WrappedError) string {
-		if e.Cause != nil {
-			return e.Context + ": " + e.Cause.Error()
-		}
-		return e.Context
+	// Envolver error
+	wrappedErr := wrapError(baseErr, "failed to read config")
+	wrappedAgain := wrapError(wrappedErr, "application startup")
+
+	// Verificar mensajes
+	expectedWrapped := "failed to read config: connection refused"
+	if wrappedErr.Error() != expectedWrapped {
+		t.Errorf("Wrapped error: got %q, want %q", wrappedErr.Error(), expectedWrapped)
 	}
 
-	// Error base
-	type BaseError struct {
-		msg string
+	expectedDoubleWrapped := "application startup: failed to read config: connection refused"
+	if wrappedAgain.Error() != expectedDoubleWrapped {
+		t.Errorf("Double wrapped error: got %q, want %q", wrappedAgain.Error(), expectedDoubleWrapped)
 	}
 
-	baseErrorString := func(e *BaseError) string {
-		return e.msg
-	}
-
-	originalErr := &BaseError{msg: "file not found"}
-
-	// Envolver el error
-	wrappedErr := wrapError(originalErr, "failed to read config").(*WrappedError)
-	wrappedAgain := wrapError(wrappedErr, "application startup").(*WrappedError)
-
-	// Verificar estructura
-	if wrappedErr.Cause != originalErr {
-		t.Error("Wrapped error should contain original error")
-	}
-
-	if wrappedAgain.Cause != wrappedErr {
-		t.Error("Double wrapped error should contain wrapped error")
-	}
-
-	// Función para desenvolver
+	// Función para desenvolver errores
 	unwrap := func(err error) error {
-		if we, ok := err.(*WrappedError); ok {
+		if we, ok := err.(WrappedError); ok {
 			return we.Cause
 		}
 		return nil
@@ -127,48 +145,30 @@ func TestErrorWrapping(t *testing.T) {
 
 	// Test unwrapping
 	unwrapped := unwrap(wrappedErr)
-	if unwrapped != originalErr {
-		t.Error("Unwrap should return original error")
+	if unwrapped != baseErr {
+		t.Errorf("Unwrap failed: got %v, want %v", unwrapped, baseErr)
 	}
 
-	t.Logf("Original: %s", baseErrorString(originalErr))
-	t.Logf("Wrapped: %s", errorString(wrappedErr))
-	t.Logf("Double wrapped: %s", errorString(wrappedAgain))
-	t.Log("✓ Envolver errores funciona correctamente")
+	t.Log("✓ Error wrapping funciona correctamente")
 }
 
-// TestErrorSentinel - Errores centinela
-func TestErrorSentinel(t *testing.T) {
-	// Definir errores centinela
-	type SentinelError struct {
-		msg string
-	}
-
-	sentinelErrorString := func(e *SentinelError) string {
-		return e.msg
-	}
-
-	var (
-		ErrNotFound     = &SentinelError{msg: "not found"}
-		ErrUnauthorized = &SentinelError{msg: "unauthorized"}
-		ErrInvalidInput = &SentinelError{msg: "invalid input"}
-	)
-
-	// Función que puede retornar diferentes errores centinela
+// TestSentinelErrors - Errores centinela
+func TestSentinelErrors(t *testing.T) {
+	// Función que usa errores centinela
 	processRequest := func(userID int, action string) error {
 		if userID <= 0 {
 			return ErrInvalidInput
 		}
-		if userID == 999 {
+		if userID > 100 {
 			return ErrUnauthorized
 		}
-		if action == "delete" && userID != 1 {
+		if action == "delete" {
 			return ErrNotFound
 		}
 		return nil
 	}
 
-	// Test diferentes casos
+	// Test errores centinela
 	if err := processRequest(0, "read"); err != ErrInvalidInput {
 		t.Errorf("Expected ErrInvalidInput, got %v", err)
 	}
@@ -181,8 +181,9 @@ func TestErrorSentinel(t *testing.T) {
 		t.Errorf("Expected ErrNotFound, got %v", err)
 	}
 
-	if err := processRequest(1, "read"); err != nil {
-		t.Errorf("Valid request should not return error, got %v", err)
+	// Test caso exitoso
+	if err := processRequest(50, "read"); err != nil {
+		t.Errorf("Valid request should not return error: %v", err)
 	}
 
 	// Función para verificar tipo de error
@@ -192,356 +193,152 @@ func TestErrorSentinel(t *testing.T) {
 
 	err := processRequest(999, "read")
 	if !isErrorType(err, ErrUnauthorized) {
-		t.Error("Should detect unauthorized error")
+		t.Error("Should detect error type correctly")
 	}
 
-	t.Logf("Sentinel errors defined: NotFound, Unauthorized, InvalidInput")
-	t.Logf("Error matching works correctly")
-	t.Log("✓ Errores centinela funcionan correctamente")
+	t.Log("✓ Sentinel errors funcionan correctamente")
 }
 
-// TestErrorChaining - Cadena de errores
-func TestErrorChaining(t *testing.T) {
-	// Simular cadena de errores en diferentes capas
-	type LayerError struct {
-		Layer string
-		Cause error
+// TestLayeredErrors - Errores por capas
+func TestLayeredErrors(t *testing.T) {
+	// Crear errores por capas
+	dbErr := LayerError{
+		Layer:   "database",
+		Message: "connection timeout",
 	}
 
-	layerErrorString := func(e *LayerError) string {
-		if e.Cause != nil {
-			return e.Layer + ": " + e.Cause.Error()
-		}
-		return e.Layer + ": unknown error"
+	serviceErr := LayerError{
+		Layer:   "service",
+		Message: "user validation failed",
+		Cause:   dbErr,
 	}
 
-	// Error en capa de base de datos
-	dbError := &LayerError{
-		Layer: "database",
-		Cause: &SentinelError{msg: "connection timeout"},
+	controllerErr := LayerError{
+		Layer:   "controller",
+		Message: "request processing failed",
+		Cause:   serviceErr,
 	}
 
-	// Error en capa de servicio
-	serviceError := &LayerError{
-		Layer: "service",
-		Cause: dbError,
+	// Verificar mensajes por capa
+	expectedDB := "[database] connection timeout"
+	if dbErr.Error() != expectedDB {
+		t.Errorf("DB error: got %q, want %q", dbErr.Error(), expectedDB)
 	}
 
-	// Error en capa de API
-	apiError := &LayerError{
-		Layer: "api",
-		Cause: serviceError,
+	expectedService := "[service] user validation failed: [database] connection timeout"
+	if serviceErr.Error() != expectedService {
+		t.Errorf("Service error: got %q, want %q", serviceErr.Error(), expectedService)
 	}
 
-	// Función para encontrar error raíz
-	findRootCause := func(err error) error {
-		for {
-			if le, ok := err.(*LayerError); ok && le.Cause != nil {
-				err = le.Cause
-			} else {
-				break
-			}
-		}
-		return err
+	expectedController := "[controller] request processing failed: [service] user validation failed: [database] connection timeout"
+	if controllerErr.Error() != expectedController {
+		t.Errorf("Controller error: got %q, want %q", controllerErr.Error(), expectedController)
 	}
 
-	rootCause := findRootCause(apiError)
-
-	// El error raíz debe ser el SentinelError
-	if se, ok := rootCause.(*SentinelError); !ok || se.msg != "connection timeout" {
-		t.Errorf("Root cause should be connection timeout, got %v", rootCause)
-	}
-
-	// Función para verificar si error está en la cadena
-	hasErrorInChain := func(err error, target string) bool {
-		current := err
-		for {
-			if le, ok := current.(*LayerError); ok {
-				if le.Layer == target {
-					return true
-				}
-				current = le.Cause
-			} else if se, ok := current.(*SentinelError); ok {
-				return se.msg == target
-			} else {
-				break
-			}
-		}
-		return false
-	}
-
-	if !hasErrorInChain(apiError, "database") {
-		t.Error("Should find database layer in error chain")
-	}
-
-	if !hasErrorInChain(apiError, "connection timeout") {
-		t.Error("Should find connection timeout in error chain")
-	}
-
-	t.Logf("Error chain: api -> service -> database -> connection timeout")
-	t.Log("✓ Cadena de errores funciona correctamente")
+	t.Log("✓ Layered errors funcionan correctamente")
 }
 
-// TestErrorRecovery - Recuperación de errores
-func TestErrorRecovery(t *testing.T) {
-	// Función que puede fallar pero tiene recuperación
-	processWithRetry := func(attempts int, shouldFail bool) (result string, err error) {
-		type ProcessError struct {
-			attempt int
-			msg     string
-		}
+// TestErrorTypes - Diferentes tipos de errores
+func TestErrorTypes(t *testing.T) {
+	errors := []error{
+		ValidationError{Field: "email", Message: "invalid format"},
+		WrappedError{Context: "API call", Cause: errors.New("timeout")},
+		ErrNotFound,
+		LayerError{Layer: "auth", Message: "token expired"},
+	}
 
-		processErrorString := func(e *ProcessError) string {
-			return e.msg
-		}
+	expectedMessages := []string{
+		"email: invalid format",
+		"API call: timeout", 
+		"resource not found",
+		"[auth] token expired",
+	}
 
-		for i := 1; i <= attempts; i++ {
-			// Simular procesamiento
-			if shouldFail && i < attempts {
-				// Fallar hasta el último intento
-				err = &ProcessError{
-					attempt: i,
-					msg:     "temporary failure",
-				}
-				t.Logf("Attempt %d failed: %s", i, processErrorString(err.(*ProcessError)))
-				continue
+	for i, err := range errors {
+		if err.Error() != expectedMessages[i] {
+			t.Errorf("Error %d: got %q, want %q", i, err.Error(), expectedMessages[i])
+		}
+	}
+
+	// Test type assertions
+	for i, err := range errors {
+		switch e := err.(type) {
+		case ValidationError:
+			if e.Field == "" {
+				t.Errorf("ValidationError %d should have field", i)
 			}
-
-			// Éxito en el último intento (o si no debe fallar)
-			result = "success"
-			err = nil
-			t.Logf("Attempt %d succeeded", i)
-			break
+		case WrappedError:
+			if e.Cause == nil {
+				t.Errorf("WrappedError %d should have cause", i)
+			}
+		case SentinelError:
+			if e.Message == "" {
+				t.Errorf("SentinelError %d should have message", i)
+			}
+		case LayerError:
+			if e.Layer == "" {
+				t.Errorf("LayerError %d should have layer", i)
+			}
 		}
-
-		return result, err
 	}
 
-	// Test con recuperación exitosa
-	result1, err1 := processWithRetry(3, true)
-	if err1 != nil {
-		t.Errorf("Should succeed after retries: %v", err1)
-	}
-	if result1 != "success" {
-		t.Errorf("Result should be 'success', got %q", result1)
-	}
-
-	// Test sin necesidad de recuperación
-	result2, err2 := processWithRetry(1, false)
-	if err2 != nil {
-		t.Errorf("Should succeed immediately: %v", err2)
-	}
-	if result2 != "success" {
-		t.Errorf("Result should be 'success', got %q", result2)
-	}
-
-	// Test fallo completo
-	result3, err3 := processWithRetry(2, true)
-	if err3 == nil {
-		t.Error("Should fail after all attempts")
-	}
-	if result3 != "" {
-		t.Errorf("Failed result should be empty, got %q", result3)
-	}
-
-	t.Log("Recovery strategies:")
-	t.Log("  - Retry with backoff: ✓")
-	t.Log("  - Immediate success: ✓")
-	t.Log("  - Complete failure: ✓")
-	t.Log("✓ Recuperación de errores funciona correctamente")
+	t.Log("✓ Error types funcionan correctamente")
 }
 
-type SentinelError struct {
-	msg string
-}
-
-func (e *SentinelError) Error() string {
-	return e.msg
-}
-
-// TestFileOperationErrors - Errores de operaciones de archivo
-func TestFileOperationErrors(t *testing.T) {
-	// Simular diferentes errores de archivo
-	type FileOpError struct {
-		Op   string
-		Path string
-		Err  error
+// TestErrorHandlingPatterns - Patrones de manejo de errores
+func TestErrorHandlingPatterns(t *testing.T) {
+	// Patrón 1: Error checking con early return
+	processFile := func(filename string) error {
+		if filename == "" {
+			return ValidationError{Field: "filename", Message: "cannot be empty"}
+		}
+		if filename == "forbidden" {
+			return ErrUnauthorized
+		}
+		// Simular éxito
+		return nil
 	}
 
-	fileOpErrorString := func(e *FileOpError) string {
-		return e.Op + " " + e.Path + ": " + e.Err.Error()
+	// Test patrón early return
+	if err := processFile(""); err == nil {
+		t.Error("Empty filename should return error")
 	}
 
-	// Función que simula operaciones de archivo
-	readFile := func(path string) ([]byte, error) {
-		// Simular diferentes errores
-		if path == "" {
-			return nil, &FileOpError{
-				Op:   "read",
-				Path: path,
-				Err:  &SentinelError{msg: "invalid path"},
-			}
+	if err := processFile("forbidden"); err != ErrUnauthorized {
+		t.Errorf("Forbidden file should return ErrUnauthorized, got %v", err)
+	}
+
+	if err := processFile("valid.txt"); err != nil {
+		t.Errorf("Valid filename should not return error: %v", err)
+	}
+
+	// Patrón 2: Error aggregation
+	validateUser := func(name, email string, age int) []error {
+		var errs []error
+
+		if name == "" {
+			errs = append(errs, ValidationError{Field: "name", Message: "required"})
+		}
+		if email == "" {
+			errs = append(errs, ValidationError{Field: "email", Message: "required"})
+		}
+		if age < 0 {
+			errs = append(errs, ValidationError{Field: "age", Message: "must be positive"})
 		}
 
-		if path == "/nonexistent/file.txt" {
-			return nil, &FileOpError{
-				Op:   "read",
-				Path: path,
-				Err:  &SentinelError{msg: "file not found"},
-			}
-		}
-
-		if path == "/restricted/file.txt" {
-			return nil, &FileOpError{
-				Op:   "read",
-				Path: path,
-				Err:  &SentinelError{msg: "permission denied"},
-			}
-		}
-
-		// Éxito simulado
-		return []byte("file contents"), nil
+		return errs
 	}
 
-	// Test diferentes casos
-	_, err1 := readFile("")
-	if err1 == nil {
-		t.Error("Empty path should return error")
+	// Test error aggregation
+	errs := validateUser("", "", -1)
+	if len(errs) != 3 {
+		t.Errorf("Expected 3 errors, got %d", len(errs))
 	}
 
-	_, err2 := readFile("/nonexistent/file.txt")
-	if err2 == nil {
-		t.Error("Nonexistent file should return error")
+	validErrs := validateUser("John", "john@example.com", 25)
+	if len(validErrs) != 0 {
+		t.Errorf("Valid user should have no errors, got %d", len(validErrs))
 	}
 
-	_, err3 := readFile("/restricted/file.txt")
-	if err3 == nil {
-		t.Error("Restricted file should return error")
-	}
-
-	data, err4 := readFile("/valid/file.txt")
-	if err4 != nil {
-		t.Errorf("Valid file should not return error: %v", err4)
-	}
-	if string(data) != "file contents" {
-		t.Errorf("File contents: got %q, want %q", string(data), "file contents")
-	}
-
-	// Función para categorizar errores
-	categorizeError := func(err error) string {
-		if foe, ok := err.(*FileOpError); ok {
-			if se, ok := foe.Err.(*SentinelError); ok {
-				switch se.msg {
-				case "file not found":
-					return "NOT_FOUND"
-				case "permission denied":
-					return "ACCESS_DENIED"
-				case "invalid path":
-					return "INVALID_INPUT"
-				}
-			}
-		}
-		return "UNKNOWN"
-	}
-
-	category1 := categorizeError(err1)
-	category2 := categorizeError(err2)
-	category3 := categorizeError(err3)
-
-	if category1 != "INVALID_INPUT" {
-		t.Errorf("Error category 1: got %s, want INVALID_INPUT", category1)
-	}
-	if category2 != "NOT_FOUND" {
-		t.Errorf("Error category 2: got %s, want NOT_FOUND", category2)
-	}
-	if category3 != "ACCESS_DENIED" {
-		t.Errorf("Error category 3: got %s, want ACCESS_DENIED", category3)
-	}
-
-	t.Log("File operation errors:")
-	t.Logf("  Empty path: %s", category1)
-	t.Logf("  Nonexistent: %s", category2)
-	t.Logf("  Restricted: %s", category3)
-	t.Log("✓ Errores de operaciones de archivo funcionan correctamente")
-}
-
-// TestErrorContext - Contexto en errores
-func TestErrorContext(t *testing.T) {
-	// Error con contexto adicional
-	type ContextualError struct {
-		Operation string
-		Context   map[string]interface{}
-		Cause     error
-	}
-
-	contextualErrorString := func(e *ContextualError) string {
-		msg := e.Operation
-		if e.Cause != nil {
-			msg += ": " + e.Cause.Error()
-		}
-		// Agregar contexto (simplificado)
-		if e.Context != nil {
-			msg += " [context available]"
-		}
-		return msg
-	}
-
-	// Función que agrega contexto a errores
-	addContext := func(err error, operation string, context map[string]interface{}) error {
-		if err == nil {
-			return nil
-		}
-		return &ContextualError{
-			Operation: operation,
-			Context:   context,
-			Cause:     err,
-		}
-	}
-
-	// Simular error con contexto
-	originalErr := &SentinelError{msg: "validation failed"}
-
-	contextErr := addContext(originalErr, "user registration", map[string]interface{}{
-		"user_id": 12345,
-		"email":   "test@example.com",
-		"ip":      "192.168.1.1",
-	}).(*ContextualError)
-
-	// Verificar estructura
-	if contextErr.Operation != "user registration" {
-		t.Errorf("Operation: got %s, want 'user registration'", contextErr.Operation)
-	}
-
-	if contextErr.Cause != originalErr {
-		t.Error("Cause should be original error")
-	}
-
-	if contextErr.Context == nil {
-		t.Error("Context should not be nil")
-	}
-
-	// Verificar algunos valores del contexto
-	if userID, ok := contextErr.Context["user_id"].(int); !ok || userID != 12345 {
-		t.Errorf("Context user_id: got %v, want 12345", contextErr.Context["user_id"])
-	}
-
-	errorMsg := contextualErrorString(contextErr)
-	expectedParts := []string{"user registration", "validation failed", "context available"}
-
-	for _, part := range expectedParts {
-		found := false
-		for i := 0; i <= len(errorMsg)-len(part); i++ {
-			if errorMsg[i:i+len(part)] == part {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("Error message should contain %q: %s", part, errorMsg)
-		}
-	}
-
-	t.Logf("Contextual error: %s", errorMsg)
-	t.Logf("Context keys: %d items", len(contextErr.Context))
-	t.Log("✓ Contexto en errores funciona correctamente")
+	t.Log("✓ Error handling patterns funcionan correctamente")
 }

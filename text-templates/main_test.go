@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"strings"
 	"testing"
-	"text/template"
 	txtTemplate "text/template"
 	"time"
 )

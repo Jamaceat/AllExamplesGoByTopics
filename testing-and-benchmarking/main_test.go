@@ -336,7 +336,7 @@ func TestBenchmarkValidation(t *testing.T) {
 			t.Error("Benchmark should measure time per operation")
 		}
 
-		t.Logf("BenchmarkAdd executed %d times, %.2f ns/op",
+		t.Logf("BenchmarkAdd executed %d times, %d ns/op",
 			result.N, result.NsPerOp())
 	})
 
